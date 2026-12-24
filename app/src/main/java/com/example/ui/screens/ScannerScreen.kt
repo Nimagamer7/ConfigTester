@@ -203,7 +203,7 @@ fun ScannerScreen(
                                 placeholder = {
                                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                                         Text(
-                                            text = "https://sub.example.com/... یا vless:// · vmess:// · trojan:// · ss:// · hy2://",
+                                            text = "https://sub... · vless:// · vmess:// · trojan:// · ss:// · hy2:// · JSON",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                                         )

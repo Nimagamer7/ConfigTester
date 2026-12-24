@@ -5,7 +5,7 @@
     <string name="nav_settings">تنظیمات</string>
     <string name="hero_title">تست واقعی و ردیابی لوکیشن</string>
     <string name="hero_subtitle">کانفیگ یا لینک اشتراک را وارد کنید تا پینگ TCP، هندشیک TLS و موقعیت دقیق سرور بررسی شود.</string>
-    <string name="input_hint">لینک اشتراک (https://...) یا کانفیگ‌های vless://, vmess://, trojan://, ss:// را اینجا وارد کنید</string>
+    <string name="input_hint">لینک اشتراک، کانفیگ JSON (Xray/Sing-box) یا vless://, vmess://, trojan://, ss:// را اینجا وارد کنید</string>
     <string name="action_paste">جای‌گذاری</string>
     <string name="action_scan">اسکن و تست واقعی</string>
     <string name="action_stop">توقف</string>
@@ -17,7 +17,7 @@
     <string name="action_retest_all">تست مجدد همه</string>
     <string name="action_delete">حذف</string>
     <string name="empty_scanner_title">هنوز کانفیگی اسکن نشده</string>
-    <string name="empty_scanner_subtitle">یک یا چند کانفیگ (VLESS، VMess، Trojan، Shadowsocks، Hysteria2، TUIC، WireGuard) یا لینک اشتراک وارد کنید.</string>
+    <string name="empty_scanner_subtitle">یک یا چند کانفیگ (VLESS، VMess، Trojan، Shadowsocks، Hysteria2، TUIC، WireGuard)، فایل/متن JSON (Xray/Sing-box) یا لینک اشتراک وارد کنید.</string>
     <string name="empty_subscriptions_title">هیچ لینک اشتراکی ذخیره نشده</string>
     <string name="empty_subscriptions_subtitle">وقتی یک لینک اشتراک را در تب اسکنر بررسی کنید، اینجا ذخیره می‌شود تا با یک لمس به‌روزرسانی شود.</string>
     <string name="settings_title">تنظیمات موتور اسکن</string>

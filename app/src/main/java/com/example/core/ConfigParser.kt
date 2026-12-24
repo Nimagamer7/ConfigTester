@@ -1,8 +1,8 @@
 package com.example.core
 
 import android.util.Base64
+import org.json.JSONArray
 import org.json.JSONObject
-import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 
@@ -15,6 +15,8 @@ enum class ProxyProtocol(val displayName: String, val isUdpOnly: Boolean = false
     HYSTERIA2("Hysteria2", isUdpOnly = true),
     TUIC("TUIC", isUdpOnly = true),
     WIREGUARD("WireGuard", isUdpOnly = true),
+    SOCKS("SOCKS"),
+    HTTP("HTTP"),
     ENDPOINT("Host:Port")
 }
 
@@ -45,6 +47,18 @@ object ConfigParser {
         "wg://"
     )
 
+    private val ignoredOutboundTypes = setOf(
+        "freedom",
+        "blackhole",
+        "dns",
+        "direct",
+        "block",
+        "loopback",
+        "selector",
+        "urltest",
+        "fallback"
+    )
+
     private val hostPortRegex = Regex(
         """^(\[[0-9a-fA-F:]+]|[a-zA-Z0-9.-]+):(\d{1,5})$"""
     )
@@ -61,18 +75,35 @@ object ConfigParser {
     fun decodeSubscriptionBody(body: String): String {
         val trimmed = body.trim()
         if (trimmed.isEmpty()) return ""
+        if (looksLikeJson(trimmed)) return trimmed
         val hasKnownScheme = supportedSchemes.any { trimmed.contains(it, ignoreCase = true) }
         if (hasKnownScheme) return trimmed
 
         val decoded = tryDecodeBase64(trimmed)
-        if (decoded != null && supportedSchemes.any { decoded.contains(it, ignoreCase = true) }) {
-            return decoded
+        if (decoded != null) {
+            val decodedTrimmed = decoded.trim()
+            if (looksLikeJson(decodedTrimmed) ||
+                supportedSchemes.any { decodedTrimmed.contains(it, ignoreCase = true) }
+            ) {
+                return decodedTrimmed
+            }
         }
         return trimmed
     }
 
     fun parseBatch(rawInput: String, subscriptionId: Long? = null): List<ParsedConfig> {
-        val expanded = decodeSubscriptionBody(rawInput)
+        val expanded = decodeSubscriptionBody(rawInput).trim()
+        if (expanded.isEmpty()) return emptyList()
+
+        // Try JSON parsing first when input starts with { or [
+        if (looksLikeJson(expanded)) {
+            val jsonResults = parseJsonInput(expanded, subscriptionId)
+            if (jsonResults.isNotEmpty()) {
+                return jsonResults.distinctBy { it.rawUri }
+            }
+        }
+
+        // Also support line-delimited JSON objects mixed with URI configs
         val lines = expanded
             .lineSequence()
             .map { it.trim() }
@@ -83,12 +114,372 @@ object ConfigParser {
         val seen = HashSet<String>()
 
         for (line in lines) {
-            val parsed = parseSingle(line, subscriptionId)
-            if (parsed != null && seen.add(parsed.rawUri)) {
-                results.add(parsed)
+            if (looksLikeJson(line)) {
+                val parsedJson = parseJsonInput(line, subscriptionId)
+                for (item in parsedJson) {
+                    if (seen.add(item.rawUri)) results.add(item)
+                }
+            } else {
+                val parsed = parseSingle(line, subscriptionId)
+                if (parsed != null && seen.add(parsed.rawUri)) {
+                    results.add(parsed)
+                }
             }
         }
         return results
+    }
+
+    private fun looksLikeJson(text: String): Boolean {
+        val trimmed = text.trim()
+        return (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+            (trimmed.startsWith("[") && trimmed.endsWith("]"))
+    }
+
+    private fun parseJsonInput(jsonText: String, subscriptionId: Long?): List<ParsedConfig> {
+        val results = mutableListOf<ParsedConfig>()
+        val trimmed = jsonText.trim()
+
+        if (trimmed.startsWith("[")) {
+            val arr = runCatching { JSONArray(trimmed) }.getOrNull() ?: return emptyList()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                results.addAll(parseJsonObject(obj, obj.toString(), subscriptionId, fallbackIndex = i + 1))
+            }
+        } else if (trimmed.startsWith("{")) {
+            val obj = runCatching { JSONObject(trimmed) }.getOrNull() ?: return emptyList()
+            results.addAll(parseJsonObject(obj, trimmed, subscriptionId, fallbackIndex = 1))
+        }
+
+        return results
+    }
+
+    private fun parseJsonObject(
+        root: JSONObject,
+        rawRootText: String,
+        subscriptionId: Long?,
+        fallbackIndex: Int
+    ): List<ParsedConfig> {
+        val topRemark = root.optString("remarks").trim()
+            .ifBlank { root.optString("remark").trim() }
+            .ifBlank { root.optString("ps").trim() }
+            .ifBlank { root.optString("tag").trim() }
+
+        // 1. Xray / V2Ray / Sing-box style config containing "outbounds": [...]
+        val outbounds = root.optJSONArray("outbounds")
+        if (outbounds != null && outbounds.length() > 0) {
+            val parsedOutbounds = mutableListOf<ParsedConfig>()
+            for (i in 0 until outbounds.length()) {
+                val outbound = outbounds.optJSONObject(i) ?: continue
+                val parsed = parseOutbound(
+                    outbound = outbound,
+                    topRemark = topRemark,
+                    rawContainerJson = rawRootText,
+                    outboundIndex = i,
+                    totalOutbounds = outbounds.length(),
+                    subscriptionId = subscriptionId
+                )
+                if (parsed != null) {
+                    parsedOutbounds.add(parsed)
+                }
+            }
+            if (parsedOutbounds.isNotEmpty()) return parsedOutbounds
+        }
+
+        // 2. Single Xray outbound object directly pasted (has "protocol" + "settings")
+        if (root.has("protocol")) {
+            parseOutbound(
+                outbound = root,
+                topRemark = topRemark,
+                rawContainerJson = rawRootText,
+                outboundIndex = 0,
+                totalOutbounds = 1,
+                subscriptionId = subscriptionId
+            )?.let { return listOf(it) }
+        }
+
+        // 3. Single Sing-box outbound object directly pasted (has "type" + "server" + "server_port")
+        if (root.has("server") && root.has("server_port")) {
+            parseSingBoxOutbound(
+                outbound = root,
+                topRemark = topRemark,
+                rawJson = rawRootText,
+                subscriptionId = subscriptionId
+            )?.let { return listOf(it) }
+        }
+
+        // 4. Raw VMess JSON object (has "add" + "port")
+        if (root.has("add") && root.has("port")) {
+            parseRawVmessJson(root, rawRootText, subscriptionId, fallbackIndex)?.let {
+                return listOf(it)
+            }
+        }
+
+        // 5. Generic JSON endpoint object (has "host"/"address" + "port")
+        val genericHost = root.optString("host").trim()
+            .ifBlank { root.optString("address").trim() }
+            .ifBlank { root.optString("ip").trim() }
+        val genericPort = root.opt("port")?.toString()?.toIntOrNull()
+        if (genericHost.isNotEmpty() && genericPort != null && genericPort in 1..65535) {
+            val protoStr = root.optString("type").ifBlank { root.optString("protocol") }
+            val protocol = mapProtocol(protoStr, ProxyProtocol.ENDPOINT)
+            val security = root.optString("security").ifBlank { root.optString("tls") }
+                .trim().lowercase().ifBlank { if (genericPort == 443) "tls" else "none" }
+            val sni = root.optString("sni").trim()
+                .ifBlank { root.optString("serverName").trim() }
+                .ifBlank { root.optString("server_name").trim() }
+                .takeIf { it.isNotBlank() }
+            val transport = root.optString("network").ifBlank { root.optString("net") }
+                .trim().lowercase().ifBlank { "tcp" }
+            val remark = topRemark.ifBlank { "${protocol.displayName} JSON - $genericHost:$genericPort" }
+            return listOf(
+                ParsedConfig(
+                    rawUri = rawRootText,
+                    protocol = protocol,
+                    remark = remark,
+                    host = genericHost,
+                    port = genericPort,
+                    security = security,
+                    sni = sni,
+                    transport = transport,
+                    subscriptionId = subscriptionId
+                )
+            )
+        }
+
+        return emptyList()
+    }
+
+    private fun parseOutbound(
+        outbound: JSONObject,
+        topRemark: String,
+        rawContainerJson: String,
+        outboundIndex: Int,
+        totalOutbounds: Int,
+        subscriptionId: Long?
+    ): ParsedConfig? {
+        val rawType = outbound.optString("protocol").trim()
+            .ifBlank { outbound.optString("type").trim() }
+            .lowercase()
+
+        if (rawType.isBlank() || rawType in ignoredOutboundTypes) return null
+
+        // Sing-box outbound shape inside outbounds array
+        if (outbound.has("server") && outbound.has("server_port")) {
+            return parseSingBoxOutbound(
+                outbound = outbound,
+                topRemark = topRemark,
+                rawJson = if (totalOutbounds == 1) rawContainerJson else outbound.toString(),
+                subscriptionId = subscriptionId
+            )
+        }
+
+        // Xray / V2Ray outbound shape
+        val protocol = mapProtocol(rawType, ProxyProtocol.VLESS)
+        val settings = outbound.optJSONObject("settings") ?: return null
+        val stream = outbound.optJSONObject("streamSettings")
+
+        var host = ""
+        var port = 0
+
+        val vnextArr = settings.optJSONArray("vnext")
+        val serversArr = settings.optJSONArray("servers")
+        val peersArr = settings.optJSONArray("peers")
+
+        when {
+            vnextArr != null && vnextArr.length() > 0 -> {
+                val first = vnextArr.optJSONObject(0)
+                host = first?.optString("address").orEmpty().trim()
+                port = first?.opt("port")?.toString()?.toIntOrNull() ?: 0
+            }
+            serversArr != null && serversArr.length() > 0 -> {
+                val first = serversArr.optJSONObject(0)
+                host = first?.optString("address").orEmpty().trim()
+                port = first?.opt("port")?.toString()?.toIntOrNull() ?: 0
+            }
+            peersArr != null && peersArr.length() > 0 -> {
+                val endpoint = peersArr.optJSONObject(0)?.optString("endpoint").orEmpty().trim()
+                splitHostPort(endpoint)?.let { (h, p) ->
+                    host = h
+                    port = p
+                }
+            }
+            else -> {
+                host = settings.optString("address").trim()
+                    .ifBlank { settings.optString("server").trim() }
+                port = settings.opt("port")?.toString()?.toIntOrNull()
+                    ?: settings.opt("server_port")?.toString()?.toIntOrNull()
+                    ?: 0
+            }
+        }
+
+        if (host.isEmpty() || port !in 1..65535) return null
+
+        val transport = when (protocol) {
+            ProxyProtocol.HYSTERIA2, ProxyProtocol.TUIC -> "udp"
+            ProxyProtocol.WIREGUARD -> "wg"
+            else -> stream?.optString("network")?.trim()?.lowercase()?.ifBlank { "tcp" } ?: "tcp"
+        }
+
+        val rawSecurity = stream?.optString("security")?.trim()?.lowercase().orEmpty()
+        val security = when {
+            rawSecurity.isNotBlank() -> rawSecurity
+            protocol == ProxyProtocol.HYSTERIA2 || protocol == ProxyProtocol.TUIC -> "tls"
+            protocol == ProxyProtocol.WIREGUARD -> "noise"
+            else -> "none"
+        }
+
+        val tlsSettings = stream?.optJSONObject("tlsSettings")
+        val realitySettings = stream?.optJSONObject("realitySettings")
+        val wsSettings = stream?.optJSONObject("wsSettings")
+        val httpUpgradeSettings = stream?.optJSONObject("httpupgradeSettings")
+        val xhttpSettings = stream?.optJSONObject("xhttpSettings")
+            ?: stream?.optJSONObject("splithttpSettings")
+
+        val sni = tlsSettings?.optString("serverName")?.trim()?.takeIf { it.isNotBlank() }
+            ?: realitySettings?.optString("serverName")?.trim()?.takeIf { it.isNotBlank() }
+            ?: wsSettings?.optString("host")?.trim()?.takeIf { it.isNotBlank() }
+            ?: wsSettings?.optJSONObject("headers")?.let { getHeaderIgnoreCase(it, "host") }
+            ?: httpUpgradeSettings?.optString("host")?.trim()?.takeIf { it.isNotBlank() }
+            ?: xhttpSettings?.optString("host")?.trim()?.takeIf { it.isNotBlank() }
+
+        val outboundTag = outbound.optString("tag").trim()
+            .takeIf { it.isNotBlank() && !it.equals("proxy", ignoreCase = true) }
+        val remark = when {
+            topRemark.isNotBlank() && totalOutbounds == 1 -> topRemark
+            topRemark.isNotBlank() && outboundTag != null -> "$topRemark · $outboundTag"
+            outboundTag != null -> outboundTag
+            topRemark.isNotBlank() -> "$topRemark #${outboundIndex + 1}"
+            else -> "${protocol.displayName} JSON - $host:$port"
+        }
+
+        // Preserve full JSON when single outbound; store outbound JSON when multiple outbounds share one root
+        val storedRaw = if (totalOutbounds == 1) rawContainerJson else outbound.toString()
+
+        return ParsedConfig(
+            rawUri = storedRaw,
+            protocol = protocol,
+            remark = remark,
+            host = host,
+            port = port,
+            security = security,
+            sni = sni,
+            transport = transport,
+            subscriptionId = subscriptionId
+        )
+    }
+
+    private fun parseSingBoxOutbound(
+        outbound: JSONObject,
+        topRemark: String,
+        rawJson: String,
+        subscriptionId: Long?
+    ): ParsedConfig? {
+        val rawType = outbound.optString("type").trim().lowercase()
+        if (rawType.isBlank() || rawType in ignoredOutboundTypes) return null
+
+        val host = outbound.optString("server").trim()
+        val port = outbound.opt("server_port")?.toString()?.toIntOrNull() ?: return null
+        if (host.isEmpty() || port !in 1..65535) return null
+
+        val protocol = mapProtocol(rawType, ProxyProtocol.VLESS)
+        val tlsObj = outbound.optJSONObject("tls")
+        val tlsEnabled = tlsObj?.optBoolean("enabled", false) == true
+        val realityEnabled = tlsObj?.optJSONObject("reality")?.optBoolean("enabled", false) == true
+        val security = when {
+            realityEnabled -> "reality"
+            tlsEnabled || protocol == ProxyProtocol.HYSTERIA2 || protocol == ProxyProtocol.TUIC -> "tls"
+            protocol == ProxyProtocol.WIREGUARD -> "noise"
+            else -> "none"
+        }
+
+        val transportObj = outbound.optJSONObject("transport")
+        val transport = when (protocol) {
+            ProxyProtocol.HYSTERIA2, ProxyProtocol.TUIC -> "udp"
+            ProxyProtocol.WIREGUARD -> "wg"
+            else -> transportObj?.optString("type")?.trim()?.lowercase()?.ifBlank { "tcp" } ?: "tcp"
+        }
+
+        val sni = tlsObj?.optString("server_name")?.trim()?.takeIf { it.isNotBlank() }
+            ?: transportObj?.optJSONObject("headers")?.let { getHeaderIgnoreCase(it, "host") }
+            ?: transportObj?.optString("host")?.trim()?.takeIf { it.isNotBlank() }
+
+        val tag = outbound.optString("tag").trim()
+            .takeIf { it.isNotBlank() && !it.equals("proxy", ignoreCase = true) }
+        val remark = when {
+            tag != null -> tag
+            topRemark.isNotBlank() -> topRemark
+            else -> "${protocol.displayName} JSON - $host:$port"
+        }
+
+        return ParsedConfig(
+            rawUri = rawJson,
+            protocol = protocol,
+            remark = remark,
+            host = host,
+            port = port,
+            security = security,
+            sni = sni,
+            transport = transport,
+            subscriptionId = subscriptionId
+        )
+    }
+
+    private fun parseRawVmessJson(
+        json: JSONObject,
+        rawText: String,
+        subscriptionId: Long?,
+        fallbackIndex: Int
+    ): ParsedConfig? {
+        val host = json.optString("add").trim()
+        val port = json.opt("port")?.toString()?.toIntOrNull() ?: return null
+        if (host.isEmpty() || port !in 1..65535) return null
+
+        val remark = json.optString("ps").trim().ifBlank { "VMess JSON #$fallbackIndex - $host:$port" }
+        val security = json.optString("tls").trim().lowercase().ifBlank { "none" }
+        val sni = json.optString("sni").trim().ifBlank {
+            json.optString("host").trim()
+        }.takeIf { it.isNotBlank() }
+        val transport = json.optString("net").trim().lowercase().ifBlank { "tcp" }
+
+        return ParsedConfig(
+            rawUri = rawText,
+            protocol = ProxyProtocol.VMESS,
+            remark = remark,
+            host = host,
+            port = port,
+            security = security,
+            sni = sni,
+            transport = transport,
+            subscriptionId = subscriptionId
+        )
+    }
+
+    private fun mapProtocol(raw: String, default: ProxyProtocol): ProxyProtocol {
+        return when (raw.trim().lowercase()) {
+            "vless" -> ProxyProtocol.VLESS
+            "vmess" -> ProxyProtocol.VMESS
+            "trojan" -> ProxyProtocol.TROJAN
+            "shadowsocks", "ss" -> ProxyProtocol.SHADOWSOCKS
+            "shadowsocksr", "ssr" -> ProxyProtocol.SSR
+            "hysteria2", "hy2", "hysteria" -> ProxyProtocol.HYSTERIA2
+            "tuic" -> ProxyProtocol.TUIC
+            "wireguard", "wg" -> ProxyProtocol.WIREGUARD
+            "socks", "socks5", "socks4" -> ProxyProtocol.SOCKS
+            "http", "https" -> ProxyProtocol.HTTP
+            else -> default
+        }
+    }
+
+    private fun getHeaderIgnoreCase(headers: JSONObject, key: String): String? {
+        val keys = headers.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            if (k.equals(key, ignoreCase = true)) {
+                val value = headers.optString(k).trim()
+                if (value.isNotBlank()) return value
+            }
+        }
+        return null
     }
 
     fun parseSingle(rawLine: String, subscriptionId: Long? = null): ParsedConfig? {
@@ -116,7 +507,6 @@ object ConfigParser {
         protocol: ProxyProtocol,
         subscriptionId: Long?
     ): ParsedConfig? {
-        // Normalize hy2:// or wg:// scheme to standard parseable URI
         val normalized = line
             .replaceFirst(Regex("^hy2://", RegexOption.IGNORE_CASE), "hysteria2://")
             .replaceFirst(Regex("^wg://", RegexOption.IGNORE_CASE), "wireguard://")
@@ -215,10 +605,8 @@ object ConfigParser {
         val beforeQuery = mainPart.substringBefore('?')
 
         val hostPort = if (beforeQuery.contains('@')) {
-            // SIP002 format: ss://base64(method:pass)@host:port
             beforeQuery.substringAfterLast('@').substringBefore('/')
         } else {
-            // Legacy format: ss://base64(method:pass@host:port)
             val decoded = tryDecodeBase64(beforeQuery) ?: return null
             decoded.substringAfterLast('@').substringBefore('/')
         }
