@@ -1,14 +1,15 @@
-name: Build Android APK
+name: Build & Release Config Tester
 
 on:
   push:
     branches: [main, master]
+    tags: ["v*"]
   pull_request:
     branches: [main, master]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -34,12 +35,11 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Prepare debug keystore
+      - name: Prepare signing keystore
         run: |
           if [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then
               tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
-              echo "Restored debug.keystore from debug.keystore.base64"
             else
               keytool -genkeypair -v \
                 -keystore debug.keystore \
@@ -49,12 +49,11 @@ jobs:
                 -keyalg RSA \
                 -keysize 2048 \
                 -validity 10000 \
-                -dname "CN=Android Debug,O=Android,C=US"
-              echo "Generated new debug.keystore"
+                -dname "CN=Config Tester,O=Config Tester,C=US"
             fi
           fi
 
-      - name: Ensure .env exists for Secrets Gradle Plugin
+      - name: Prepare environment file
         run: |
           if [ ! -f .env ] && [ -f .env.example ]; then
             cp .env.example .env
@@ -63,13 +62,45 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
-      - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace --no-daemon
+      - name: Extract version and build APK
+        id: version
+        run: |
+          APP_VER=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/' || echo "1.0")
+          if [ -z "$APP_VER" ]; then APP_VER="1.0"; fi
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            RELEASE_TAG="${GITHUB_REF_NAME}"
+          else
+            RELEASE_TAG="v${APP_VER}.${GITHUB_RUN_NUMBER}"
+          fi
+          APK_NAME="ConfigTester-${RELEASE_TAG}.apk"
+          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          ./gradlew :app:assembleDebug --stacktrace --no-daemon
+          mkdir -p release-output
+          cp app/build/outputs/apk/debug/*.apk "release-output/${APK_NAME}"
 
-      - name: Upload Debug APK artifact
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ConfigTester-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: ConfigTester-APK
+          path: release-output/*.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish GitHub Release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.release_tag }}
+          name: Config Tester ${{ steps.version.outputs.release_tag }}
+          body: |
+            نسخه آماده نصب **Config Tester (${{ steps.version.outputs.release_tag }})**
+
+            - تست واقعی (DNS / TLS / SNI / HTTP) و تست سریع TCP
+            - تشخیص موقعیت مکانی، شهر، ISP و ASN سرور
+            - مدیریت لینک‌های اشتراک و فیلتر بر اساس کشور
+          files: release-output/*.apk
+          make_latest: "true"
+          generate_release_notes: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
