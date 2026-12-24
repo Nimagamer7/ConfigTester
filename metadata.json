@@ -1,0 +1,6 @@
+{
+  "name": "Config Tester",
+  "description": "اسکنر و تستر واقعی کانفیگ‌ها و لینک‌های اشتراک همراه با تشخیص موقعیت مکانی سرور",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

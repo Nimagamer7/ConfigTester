@@ -1,0 +1,34 @@
+<resources>
+    <string name="app_name">Config Tester</string>
+    <string name="nav_scanner">اسکنر</string>
+    <string name="nav_subscriptions">اشتراک‌ها</string>
+    <string name="nav_settings">تنظیمات</string>
+    <string name="hero_title">تست واقعی و ردیابی لوکیشن</string>
+    <string name="hero_subtitle">کانفیگ یا لینک اشتراک را وارد کنید تا پینگ TCP، هندشیک TLS و موقعیت دقیق سرور بررسی شود.</string>
+    <string name="input_hint">لینک اشتراک (https://...) یا کانفیگ‌های vless://, vmess://, trojan://, ss:// را اینجا وارد کنید</string>
+    <string name="action_paste">جای‌گذاری</string>
+    <string name="action_scan">اسکن و تست واقعی</string>
+    <string name="action_stop">توقف</string>
+    <string name="action_clear">پاک کردن</string>
+    <string name="action_copy">کپی</string>
+    <string name="action_copy_healthy">کپی سالم‌ها</string>
+    <string name="action_share">اشتراک‌گذاری</string>
+    <string name="action_retest">تست مجدد</string>
+    <string name="action_retest_all">تست مجدد همه</string>
+    <string name="action_delete">حذف</string>
+    <string name="empty_scanner_title">هنوز کانفیگی اسکن نشده</string>
+    <string name="empty_scanner_subtitle">یک یا چند کانفیگ (VLESS، VMess، Trojan، Shadowsocks، Hysteria2، TUIC، WireGuard) یا لینک اشتراک وارد کنید.</string>
+    <string name="empty_subscriptions_title">هیچ لینک اشتراکی ذخیره نشده</string>
+    <string name="empty_subscriptions_subtitle">وقتی یک لینک اشتراک را در تب اسکنر بررسی کنید، اینجا ذخیره می‌شود تا با یک لمس به‌روزرسانی شود.</string>
+    <string name="settings_title">تنظیمات موتور اسکن</string>
+    <string name="settings_timeout">مهلت پاسخ (Timeout)</string>
+    <string name="settings_concurrency">تعداد تست هم‌زمان</string>
+    <string name="settings_probes">تعداد پینگ TCP برای هر سرور</string>
+    <string name="settings_tls">تست هندشیک TLS / SNI</string>
+    <string name="settings_tls_desc">اتصال واقعی SSL و اعتبارسنجی پاسخ SNI را برای سرورهای امن بررسی می‌کند.</string>
+    <string name="settings_geo">شناسایی خودکار لوکیشن و ISP</string>
+    <string name="settings_geo_desc">آی‌پی واقعی سرور را از سرویس‌های GeoIP استعلام می‌کند.</string>
+    <string name="settings_dark_mode">پوسته تاریک رادار</string>
+    <string name="settings_clear_all">پاکسازی تمام تاریخچه و کش</string>
+    <string name="transparency_note">تست‌ها به‌صورت واقعی از روی شبکه دستگاه شما انجام می‌شوند (DNS، پینگ TCP، هندشیک TLS/SNI و استعلام GeoIP). این برنامه ترافیک پروکسی/تونل را مسیریابی نمی‌کند و فقط سلامت ارتباط و لوکیشن سرور را می‌سنجد.</string>
+</resources>
