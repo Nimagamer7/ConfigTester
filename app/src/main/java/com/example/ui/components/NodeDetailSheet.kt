@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.TestMode
 import com.example.core.TestStatus
 import com.example.data.ConfigNodeEntity
 import com.example.ui.theme.LocalRadarColors
@@ -114,7 +115,7 @@ fun NodeDetailSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 MetricBox(
-                    title = "بهترین پینگ",
+                    title = "پینگ TCP",
                     value = node.minPingMs?.let { "$it ms" } ?: "—",
                     accent = when {
                         node.minPingMs == null -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -125,11 +126,14 @@ fun NodeDetailSheet(
                     modifier = Modifier.weight(1f)
                 )
                 MetricBox(
-                    title = "میانگین / جیتر",
-                    value = if (node.avgPingMs != null) {
-                        "${node.avgPingMs} / ${node.jitterMs ?: 0}"
-                    } else "—",
-                    accent = MaterialTheme.colorScheme.primary,
+                    title = "تست واقعی",
+                    value = node.realPingMs?.let { "$it ms" } ?: "—",
+                    accent = when {
+                        node.realPingMs == null -> MaterialTheme.colorScheme.onSurfaceVariant
+                        node.realPingMs < 350 -> radar.online
+                        node.realPingMs < 800 -> radar.medium
+                        else -> radar.offline
+                    },
                     modifier = Modifier.weight(1f)
                 )
                 MetricBox(
@@ -160,6 +164,18 @@ fun NodeDetailSheet(
                         TestStatus.TESTING -> "در حال تست…"
                         TestStatus.PENDING -> "در صف"
                     }, isMono = false)
+                    DetailDivider()
+                    val modeLabel = runCatching { TestMode.valueOf(node.testMode).label }
+                        .getOrDefault(TestMode.BOTH.label)
+                    DetailRow("حالت تست", modeLabel, isMono = false)
+                    if (node.avgPingMs != null) {
+                        DetailDivider()
+                        DetailRow("میانگین / جیتر TCP", "${node.avgPingMs} ms / ${node.jitterMs ?: 0} ms")
+                    }
+                    if (node.httpStatusCode != null) {
+                        DetailDivider()
+                        DetailRow("پاسخ HTTP سرور", "HTTP ${node.httpStatusCode}")
+                    }
                     DetailDivider()
                     DetailRow("پروتکل / انتقال", "${node.protocol} · ${node.transport.uppercase()} · ${node.security.uppercase()}")
                     DetailDivider()

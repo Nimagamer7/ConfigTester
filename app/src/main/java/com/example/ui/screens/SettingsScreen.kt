@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.core.TestMode
 import com.example.data.ScannerSettings
 import com.example.ui.components.LtrMonoText
 import com.example.ui.theme.LocalRadarColors
@@ -57,6 +58,7 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsScreen(
     settings: ScannerSettings,
+    onTestModeChange: (TestMode) -> Unit,
     onTimeoutChange: (Int) -> Unit,
     onConcurrencyChange: (Int) -> Unit,
     onProbesChange: (Int) -> Unit,
@@ -99,6 +101,36 @@ fun SettingsScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "حالت تست پیش‌فرض",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            val modeOptions = listOf(TestMode.BOTH, TestMode.REAL, TestMode.TCP)
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                modeOptions.forEachIndexed { index, mode ->
+                                    SegmentedButton(
+                                        selected = settings.testMode == mode,
+                                        onClick = { onTestModeChange(mode) },
+                                        shape = SegmentedButtonDefaults.itemShape(
+                                            index = index,
+                                            count = modeOptions.size
+                                        ),
+                                        modifier = Modifier.testTag("settings_mode_${mode.name}")
+                                    ) {
+                                        Text(mode.shortLabel)
+                                    }
+                                }
+                            }
+                            Text(
+                                text = settings.testMode.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        HorizontalDivider(color = radar.cardBorder.copy(alpha = 0.5f))
+
                         Column {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),

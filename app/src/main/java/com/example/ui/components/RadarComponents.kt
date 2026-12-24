@@ -471,37 +471,66 @@ fun ConfigNodeCard(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                // Real latency badge
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = badgeBg
+                // Latency badge(s): shows TCP ping and/or Real delay cleanly
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = badgeBg
                     ) {
-                        if (status == TestStatus.FAILED) {
-                            Icon(
-                                imageVector = Icons.Rounded.WifiOff,
-                                contentDescription = "قطع",
-                                modifier = Modifier.size(13.dp),
-                                tint = badgeFg
-                            )
-                        } else if (status == TestStatus.ONLINE) {
-                            Icon(
-                                imageVector = Icons.Rounded.Speed,
-                                contentDescription = "پینگ",
-                                modifier = Modifier.size(13.dp),
-                                tint = badgeFg
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (status == TestStatus.FAILED) {
+                                Icon(
+                                    imageVector = Icons.Rounded.WifiOff,
+                                    contentDescription = "قطع",
+                                    modifier = Modifier.size(13.dp),
+                                    tint = badgeFg
+                                )
+                            } else if (status == TestStatus.ONLINE) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Speed,
+                                    contentDescription = "پینگ TCP",
+                                    modifier = Modifier.size(13.dp),
+                                    tint = badgeFg
+                                )
+                            }
+                            LtrMonoText(
+                                text = if (status == TestStatus.ONLINE && node.realPingMs != null) {
+                                    "TCP $badgeText"
+                                } else {
+                                    badgeText
+                                },
+                                color = badgeFg,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
                             )
                         }
-                        LtrMonoText(
-                            text = badgeText,
-                            color = badgeFg,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                    }
+
+                    if (status == TestStatus.ONLINE && node.realPingMs != null) {
+                        val realColor = when {
+                            node.realPingMs < 350 -> radar.online
+                            node.realPingMs < 800 -> radar.medium
+                            else -> radar.offline
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = realColor.copy(alpha = 0.14f)
+                        ) {
+                            LtrMonoText(
+                                text = "REAL ${node.realPingMs} ms",
+                                color = realColor,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -527,6 +556,9 @@ fun ConfigNodeCard(
                     }
                     if (node.tlsMs != null) {
                         MiniTag(text = "TLS ${node.tlsMs}ms")
+                    }
+                    if (node.httpStatusCode != null) {
+                        MiniTag(text = "HTTP ${node.httpStatusCode}")
                     }
                     node.resolvedIp?.let { ip ->
                         LtrMonoText(

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.core.CountryUtils
+import com.example.core.TestMode
 import com.example.core.TestStatus
 import com.example.data.ConfigNodeEntity
 import com.example.data.ScannerRepository
@@ -328,7 +329,16 @@ class MainViewModel(
                 _uiState.update { it.copy(selectedNode = updated) }
             }
             when (result.status) {
-                TestStatus.ONLINE -> emitMessage("پینگ واقعی: ${result.minPingMs} ms · ${result.geoInfo?.countryPersian ?: "موقعیت نامشخص"}")
+                TestStatus.ONLINE -> {
+                    val metrics = buildString {
+                        if (result.minPingMs != null) append("TCP ${result.minPingMs}ms")
+                        if (result.realPingMs != null && result.testMode != TestMode.TCP) {
+                            if (isNotEmpty()) append(" · ")
+                            append("واقعی ${result.realPingMs}ms")
+                        }
+                    }
+                    emitMessage("$metrics · ${result.geoInfo?.countryPersian ?: "موقعیت نامشخص"}")
+                }
                 TestStatus.UDP_CHECK -> emitMessage("پروتکل UDP · IP و لوکیشن به‌روزرسانی شد.")
                 else -> emitMessage(result.errorMessage ?: "اتصال برقرار نشد.")
             }
@@ -434,9 +444,15 @@ class MainViewModel(
             val flag = node.flagEmoji ?: "🌐"
             val country = node.countryPersian ?: "نامشخص"
             val city = node.city?.takeIf { it != "نامشخص" }?.let { " - $it" }.orEmpty()
-            builder.appendLine("${idx + 1}. $flag $country$city | ${node.protocol} | ${node.minPingMs ?: "-"}ms | ${node.resolvedIp ?: node.host}")
+            val tcpPart = node.minPingMs?.let { "TCP ${it}ms" } ?: "TCP -"
+            val realPart = node.realPingMs?.let { " | واقعی ${it}ms" }.orEmpty()
+            builder.appendLine("${idx + 1}. $flag $country$city | ${node.protocol} | $tcpPart$realPart | ${node.resolvedIp ?: node.host}")
         }
         return builder.toString().trim()
+    }
+
+    fun updateTestMode(mode: TestMode) {
+        viewModelScope.launch { settingsRepository.setTestMode(mode) }
     }
 
     fun updateTimeout(value: Int) {

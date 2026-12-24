@@ -171,8 +171,10 @@ private fun PingYabApp(viewModel: MainViewModel) {
                     when (currentDestination) {
                         AppDestination.SCANNER -> ScannerScreen(
                             uiState = uiState,
+                            testMode = settings.testMode,
                             filteredData = filteredData,
                             subscriptions = subscriptions,
+                            onTestModeChange = viewModel::updateTestMode,
                             onInputChange = viewModel::onInputChange,
                             onPasteClick = {
                                 val text = readFromClipboard(context)
@@ -234,6 +236,7 @@ private fun PingYabApp(viewModel: MainViewModel) {
 
                         AppDestination.SETTINGS -> SettingsScreen(
                             settings = settings,
+                            onTestModeChange = viewModel::updateTestMode,
                             onTimeoutChange = viewModel::updateTimeout,
                             onConcurrencyChange = viewModel::updateConcurrency,
                             onProbesChange = viewModel::updateProbes,
@@ -291,8 +294,10 @@ private fun buildSingleNodeReport(node: ConfigNodeEntity): String = buildString 
     appendLine("پروتکل: ${node.protocol} | ${node.transport.uppercase()} | ${node.security.uppercase()}")
     appendLine("آدرس: ${node.host}:${node.port}")
     appendLine("IP واقعی: ${node.resolvedIp ?: "-"}")
-    appendLine("پینگ: ${node.minPingMs?.let { "$it ms" } ?: "-"} (میانگین: ${node.avgPingMs?.let { "$it ms" } ?: "-"})")
+    appendLine("پینگ TCP: ${node.minPingMs?.let { "$it ms" } ?: "-"} (میانگین: ${node.avgPingMs?.let { "$it ms" } ?: "-"})")
+    if (node.realPingMs != null) appendLine("تست واقعی (TLS/HTTP): ${node.realPingMs} ms")
     if (node.tlsMs != null) appendLine("TLS: ${node.tlsMs} ms")
+    if (node.httpStatusCode != null) appendLine("HTTP: ${node.httpStatusCode}")
     if (!node.isp.isNullOrBlank()) appendLine("ISP: ${node.asn.orEmpty()} ${node.isp}".trim())
     appendLine()
     append(node.rawUri)

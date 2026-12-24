@@ -47,6 +47,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -67,6 +70,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.core.TestMode
 import com.example.data.ConfigNodeEntity
 import com.example.data.SubscriptionEntity
 import com.example.ui.FilteredScannerData
@@ -84,8 +88,10 @@ import com.example.ui.theme.LocalRadarColors
 @Composable
 fun ScannerScreen(
     uiState: ScannerUiState,
+    testMode: TestMode,
     filteredData: FilteredScannerData,
     subscriptions: List<SubscriptionEntity>,
+    onTestModeChange: (TestMode) -> Unit,
     onInputChange: (String) -> Unit,
     onPasteClick: () -> Unit,
     onClearInput: () -> Unit,
@@ -218,6 +224,35 @@ fun ScannerScreen(
                                     focusedContainerColor = MaterialTheme.colorScheme.background,
                                     unfocusedContainerColor = MaterialTheme.colorScheme.background
                                 )
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val modeOptions = listOf(TestMode.BOTH, TestMode.REAL, TestMode.TCP)
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                modeOptions.forEachIndexed { index, mode ->
+                                    SegmentedButton(
+                                        selected = testMode == mode,
+                                        onClick = { onTestModeChange(mode) },
+                                        shape = SegmentedButtonDefaults.itemShape(
+                                            index = index,
+                                            count = modeOptions.size
+                                        ),
+                                        modifier = Modifier.testTag("test_mode_${mode.name}")
+                                    ) {
+                                        Text(
+                                            text = mode.shortLabel,
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = testMode.description,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
 

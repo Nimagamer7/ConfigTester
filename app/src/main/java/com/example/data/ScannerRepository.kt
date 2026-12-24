@@ -116,6 +116,7 @@ class ScannerRepository(
 
         val result = networkTester.runRealTest(
             config = parsed,
+            testMode = settings.testMode,
             timeoutMs = settings.timeoutMs,
             probesCount = settings.probesPerNode,
             enableTlsCheck = settings.enableTlsCheck,
@@ -134,6 +135,9 @@ class ScannerRepository(
                 totalProbes = result.totalProbes,
                 tlsMs = result.tlsMs,
                 tlsVerified = result.tlsVerified,
+                testMode = result.testMode.name,
+                realPingMs = result.realPingMs,
+                httpStatusCode = result.httpStatusCode,
                 countryCode = result.geoInfo?.countryCode ?: node.countryCode,
                 countryEnglish = result.geoInfo?.countryEnglish ?: node.countryEnglish,
                 countryPersian = result.geoInfo?.countryPersian ?: node.countryPersian,
