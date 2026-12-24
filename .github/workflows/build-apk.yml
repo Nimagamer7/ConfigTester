@@ -12,10 +12,12 @@ permissions:
   contents: write
 
 jobs:
-  build:
-    name: Build Config Tester APK
+  build-android:
+    name: Build Config Tester (Android APK)
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    outputs:
+      release_tag: ${{ steps.version.outputs.release_tag }}
 
     steps:
       - name: Checkout repository
@@ -74,32 +76,98 @@ jobs:
           fi
           APK_NAME="ConfigTester-${RELEASE_TAG}.apk"
           echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
-          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
           ./gradlew :app:assembleDebug --stacktrace --no-daemon
           mkdir -p release-output
           cp app/build/outputs/apk/debug/*.apk "release-output/${APK_NAME}"
 
-      - name: Upload APK artifact
+      - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ConfigTester-APK
+          name: ConfigTester-Android
           path: release-output/*.apk
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish GitHub Release
-        if: github.event_name != 'pull_request'
+  build-windows:
+    name: Build Config Tester (Windows EXE)
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: windows/requirements.txt
+
+      - name: Install Windows build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r windows/requirements.txt
+
+      - name: Build ConfigTester.exe
+        shell: bash
+        run: |
+          APP_VER=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/' || echo "1.0")
+          if [ -z "$APP_VER" ]; then APP_VER="1.0"; fi
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            RELEASE_TAG="${GITHUB_REF_NAME}"
+          else
+            RELEASE_TAG="v${APP_VER}.${GITHUB_RUN_NUMBER}"
+          fi
+          pyinstaller --noconfirm --onefile --windowed \
+            --name ConfigTester \
+            --icon=windows/app_icon.ico \
+            --add-data "windows/app_icon.ico;." \
+            windows/config_tester.py
+          mkdir -p release-windows
+          cp dist/ConfigTester.exe "release-windows/ConfigTester-${RELEASE_TAG}.exe"
+
+      - name: Upload Windows EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ConfigTester-Windows
+          path: release-windows/*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Publish GitHub Release
+    needs: [build-android, build-windows]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Download Android APK
+        uses: actions/download-artifact@v4
+        with:
+          name: ConfigTester-Android
+          path: dist-release
+
+      - name: Download Windows EXE
+        uses: actions/download-artifact@v4
+        with:
+          name: ConfigTester-Windows
+          path: dist-release
+
+      - name: Publish Release (APK + EXE)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.version.outputs.release_tag }}
-          name: Config Tester ${{ steps.version.outputs.release_tag }}
+          tag_name: ${{ needs.build-android.outputs.release_tag }}
+          name: Config Tester ${{ needs.build-android.outputs.release_tag }}
           body: |
-            نسخه آماده نصب **Config Tester (${{ steps.version.outputs.release_tag }})**
+            نسخه‌های آماده نصب **Config Tester (${{ needs.build-android.outputs.release_tag }})**
 
-            - تست واقعی (DNS / TLS / SNI / HTTP) و تست سریع TCP
-            - تشخیص موقعیت مکانی، شهر، ISP و ASN سرور
-            - مدیریت لینک‌های اشتراک و فیلتر بر اساس کشور
-          files: release-output/*.apk
+            - **اندروید:** `ConfigTester-${{ needs.build-android.outputs.release_tag }}.apk`
+            - **ویندوز:** `ConfigTester-${{ needs.build-android.outputs.release_tag }}.exe`
+
+            قابلیت‌ها: تست واقعی (DNS / TLS / SNI / HTTP)، تست سریع TCP، پشتیبانی از URI و JSON (Xray/Sing-box)، لینک اشتراک و تشخیص موقعیت مکانی سرور.
+          files: dist-release/*
           make_latest: "true"
           generate_release_notes: false
         env:
